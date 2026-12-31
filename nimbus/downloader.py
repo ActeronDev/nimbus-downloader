@@ -110,7 +110,7 @@ class Manager(QObject):
         self.save()
         self._pump()
 
-    def cancel(self, job_id: str):
+    def cancel(self, job_id: str, *, persist: bool = True):
         job = self.jobs.get(job_id)
         if not job:
             return
@@ -118,8 +118,9 @@ class Manager(QObject):
             self._stop[job_id] = "cancel"
         elif job.status != DONE:
             job.status = CANCELED
-            self.changed.emit(job_id)
-            self.save()
+            if persist:
+                self.changed.emit(job_id)
+                self.save()
 
     def delete_media(self, job_id: str) -> tuple[bool, str]:
         """Delete the file on disk and every queue entry that points at it."""
@@ -176,14 +177,14 @@ class Manager(QObject):
     def hide(self, job_id: str):
         """Drop a job from the Downloads list but keep its file in Media."""
         job = self.jobs.get(job_id)
-        if not job:
+        if not job or job.hidden:
             return
         if job.status in (RUNNING, PENDING, PROCESSING):
-            self.cancel(job_id)
+            self.cancel(job_id, persist=False)
         job.hidden = True
         self.changed.emit(job_id)
+        # save() already emits queue_changed for the whole operation.
         self.save()
-        self.queue_changed.emit()
 
     def hide_finished(self) -> int:
         n = 0
@@ -193,7 +194,6 @@ class Manager(QObject):
                 n += 1
         if n:
             self.save()
-            self.queue_changed.emit()
         return n
 
     # ---------- worker ----------

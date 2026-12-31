@@ -793,17 +793,17 @@ class DownloadsPage(GlowPage):
 
     def rebuild(self):
         jobs = self.visible_jobs()
-        for c in self.cards.values():
-            c.setParent(None)
-        self.cards.clear()
-        while self.list.count() > 1:
-            it = self.list.takeAt(0)
-            if it.widget():
-                it.widget().deleteLater()
-        for jid in jobs:
-            c = DownloadCard(self.win.manager.jobs[jid], self.win)
-            self.cards[jid] = c
-            self.list.insertWidget(self.list.count() - 1, c)
+        # Keep Qt ownership until deletion, even while a button emits clicked.
+        for jid in self.cards.keys() - set(jobs):
+            card = self.cards.pop(jid)
+            self.list.removeWidget(card)
+            card.hide()
+            card.deleteLater()
+        for index, jid in enumerate(jobs):
+            if jid not in self.cards:
+                card = DownloadCard(self.win.manager.jobs[jid], self.win)
+                self.cards[jid] = card
+                self.list.insertWidget(index, card)
         self.count.setText(f"· {len(jobs)}" if jobs else "")
         self.empty.setVisible(not jobs)
         self.scroll.setVisible(bool(jobs))
@@ -1096,6 +1096,7 @@ class MediaPage(GlowPage):
         while layout.count():
             it = layout.takeAt(0)
             if it.widget():
+                it.widget().hide()
                 it.widget().deleteLater()
 
     def rebuild(self):
@@ -1103,11 +1104,9 @@ class MediaPage(GlowPage):
         q = self.search.text().strip().lower()
         if q:
             items = [j for j in items if q in (j.title or j.url).lower()]
-        for c in self.cards.values():
-            c.setParent(None)
-        self.cards = {}
         self._clear(self.list)
         self._clear(self.grid)
+        self.cards.clear()
         self.list.addStretch(1)
 
         total = 0
@@ -1473,7 +1472,7 @@ class MainWindow(QWidget):
 
     def _job_changed(self, job_id: str):
         job = self.manager.get(job_id)
-        if not job:
+        if not job or job.hidden:
             return
         prev = self._prev_status.get(job_id)
         self._prev_status[job_id] = job.status
@@ -1498,11 +1497,9 @@ class MainWindow(QWidget):
         n = self.manager.hide_finished()
         if n:
             self.flash(f"Cleared {n} finished item{'s' if n != 1 else ''}")
-        self._queues_changed()
 
     def hide_job(self, job_id: str):
         self.manager.hide(job_id)
-        self._queues_changed()
 
     def retry(self, job_id: str):
         self.manager.resume(job_id)
